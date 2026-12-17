@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use sqlx::PgPool;
 
-use crate::services::{MovieService, SeasonService, StatsService, TvShowService};
+use crate::services::{AuditSink, AuthService, MovieService, SeasonService, StatsService, TvShowService};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -11,4 +11,6 @@ pub struct AppState {
     pub tv_shows: Arc<TvShowService>,
     pub seasons: Arc<SeasonService>,
     pub stats: Arc<StatsService>,
+    pub auth: Arc<AuthService>,
+    pub audit: Arc<dyn AuditSink>,
 }

@@ -9,6 +9,8 @@ pub struct AppConfig {
     pub cors_origin: String,
     pub elasticsearch_url: String,
     pub elasticsearch_index: String,
+    pub auth0_domain: String,
+    pub auth0_audience: String,
 }
 
 impl AppConfig {
@@ -30,12 +32,19 @@ impl AppConfig {
         let elasticsearch_index = env::var("ELASTICSEARCH_INDEX")
             .unwrap_or_else(|_| "netflix-audit-events".to_string());
 
+        let auth0_domain = env::var("AUTH0_DOMAIN")
+            .unwrap_or_else(|_| "dev-1bp38rx3st3opd1l.us.auth0.com".to_string());
+        let auth0_audience = env::var("AUTH0_AUDIENCE")
+            .unwrap_or_else(|_| "https://netflix-espe/api".to_string());
+
         Ok(Self {
             database_url,
             port,
             cors_origin,
             elasticsearch_url,
             elasticsearch_index,
+            auth0_domain,
+            auth0_audience,
         })
     }
 

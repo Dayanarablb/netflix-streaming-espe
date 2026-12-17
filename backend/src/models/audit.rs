@@ -23,6 +23,7 @@ pub struct Principal {
 }
 
 impl Principal {
+    #[allow(dead_code)]
     pub fn system() -> Self {
         Self {
             user: "system".to_string(),

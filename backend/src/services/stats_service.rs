@@ -15,17 +15,10 @@ impl StatsService {
         Self { repository, proxy }
     }
 
-    pub async fn view_summary(&self) -> crate::errors::AppResult<ViewSummaryStats> {
-        let context = self
-            .proxy
-            .intercept("stats.view_summary", Role::Reader, &Principal::system())
-            .await?;
-
+    pub async fn view_summary(&self, principal: &Principal) -> crate::errors::AppResult<ViewSummaryStats> {
+        let context = self.proxy.intercept("stats.view_summary", Role::Reader, principal).await?;
         let result = self.repository.get_stats().await;
-
-        self.proxy
-            .finish(&context, &result, 200, "view summary retrieved")
-            .await;
+        self.proxy.finish(&context, &result, 200, "view summary retrieved").await;
         result
     }
 }

@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::HeaderValue;
+use axum::middleware as axum_mw;
 use axum::routing::{get, post};
 use axum::Router;
 use config::AppConfig;
@@ -22,8 +23,8 @@ use repositories::{
     PostgresViewSummaryRepository,
 };
 use services::{
-    AuditSink, CatalogProxy, CompositeAuditSink, ElasticsearchAuditSink, LoggingAuditSink,
-    MovieService, SeasonService, StatsService, TvShowService,
+    AuditSink, AuthService, CatalogProxy, CompositeAuditSink, ElasticsearchAuditSink,
+    LoggingAuditSink, MovieService, SeasonService, StatsService, TvShowService,
 };
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
@@ -63,92 +64,49 @@ async fn main() -> AppResult<()> {
     elastic_sink.ensure_index().await;
     let elastic: Arc<dyn AuditSink> = elastic_sink;
 
-    let audit: Arc<dyn AuditSink> = Arc::new(CompositeAuditSink::new(vec![logging_sink, elastic]));
-    let proxy = Arc::new(CatalogProxy::new(audit));
+    let audit: Arc<dyn AuditSink> = Arc::new(CompositeAuditSink::new(vec![logging_sink, elastic.clone()]));
+    let proxy = Arc::new(CatalogProxy::new(audit.clone()));
+    let auth = Arc::new(AuthService::new(&config.auth0_domain, config.auth0_audience.clone()));
 
     let state = Arc::new(state::AppState {
         pool: pool.clone(),
         movies: Arc::new(MovieService::new(movie_repository, proxy.clone())),
         tv_shows: Arc::new(TvShowService::new(tv_show_repository.clone(), proxy.clone())),
-        seasons: Arc::new(SeasonService::new(
-            season_repository,
-            tv_show_repository,
-            proxy.clone(),
-        )),
+        seasons: Arc::new(SeasonService::new(season_repository, tv_show_repository, proxy.clone())),
         stats: Arc::new(StatsService::new(summary_repository, proxy)),
+        auth,
+        audit,
     });
 
     let cors = CorsLayer::new()
-        .allow_origin(
-            HeaderValue::from_str(&config.cors_origin)
-                .unwrap_or_else(|_| HeaderValue::from_static("http://localhost:5173")),
-        )
-        .allow_methods([
-            axum::http::Method::GET,
-            axum::http::Method::POST,
-            axum::http::Method::PUT,
-            axum::http::Method::DELETE,
-            axum::http::Method::OPTIONS,
-        ])
+        .allow_origin(HeaderValue::from_str(&config.cors_origin).unwrap_or_else(|_| HeaderValue::from_static("http://localhost:5173")))
+        .allow_methods([axum::http::Method::GET, axum::http::Method::POST, axum::http::Method::PUT, axum::http::Method::DELETE, axum::http::Method::OPTIONS])
         .allow_headers([AUTHORIZATION, CONTENT_TYPE]);
+
+    let protected = Router::new()
+        .route("/api/movies", get(handlers::movie::list).post(handlers::movie::create))
+        .route("/api/movies/{id}", get(handlers::movie::get).put(handlers::movie::update).delete(handlers::movie::delete))
+        .route("/api/tv-shows", get(handlers::tv_show::list).post(handlers::tv_show::create))
+        .route("/api/tv-shows/with-season", post(handlers::tv_show::create_with_season))
+        .route("/api/tv-shows/{id}", get(handlers::tv_show::get).put(handlers::tv_show::update).delete(handlers::tv_show::delete))
+        .route("/api/tv-shows/{show_id}/seasons", get(handlers::season::list_by_show))
+        .route("/api/seasons", get(handlers::season::list).post(handlers::season::create))
+        .route("/api/seasons/{id}", get(handlers::season::get).put(handlers::season::update).delete(handlers::season::delete))
+        .route("/api/stats/view-summary", get(handlers::stats::view_summary))
+        .route("/api/me", get(handlers::auth::me))
+        .layer(axum_mw::from_fn_with_state(state.clone(), middleware::auth::require_jwt));
 
     let app = Router::new()
         .route("/health", get(handlers::health::health))
-        .route(
-            "/api/movies",
-            get(handlers::movie::list).post(handlers::movie::create),
-        )
-        .route(
-            "/api/movies/{id}",
-            get(handlers::movie::get)
-                .put(handlers::movie::update)
-                .delete(handlers::movie::delete),
-        )
-        .route(
-            "/api/tv-shows",
-            get(handlers::tv_show::list).post(handlers::tv_show::create),
-        )
-        .route(
-            "/api/tv-shows/with-season",
-            post(handlers::tv_show::create_with_season),
-        )
-        .route(
-            "/api/tv-shows/{id}",
-            get(handlers::tv_show::get)
-                .put(handlers::tv_show::update)
-                .delete(handlers::tv_show::delete),
-        )
-        .route(
-            "/api/tv-shows/{show_id}/seasons",
-            get(handlers::season::list_by_show),
-        )
-        .route(
-            "/api/seasons",
-            get(handlers::season::list).post(handlers::season::create),
-        )
-        .route(
-            "/api/seasons/{id}",
-            get(handlers::season::get)
-                .put(handlers::season::update)
-                .delete(handlers::season::delete),
-        )
-        .route("/api/stats/view-summary", get(handlers::stats::view_summary))
+        .merge(protected)
         .fallback(handlers::health::not_found)
         .layer(TraceLayer::new_for_http())
         .layer(cors)
         .with_state(state);
 
-    let addr: SocketAddr = config
-        .bind_addr()
-        .parse()
-        .map_err(|_| errors::AppError::Internal("invalid bind address".to_string()))?;
-
+    let addr: SocketAddr = config.bind_addr().parse().map_err(|_| errors::AppError::Internal("invalid bind address".to_string()))?;
     tracing::info!(%addr, "netflix-espe backend listening");
-    let listener = tokio::net::TcpListener::bind(addr)
-        .await
-        .map_err(|err| errors::AppError::Internal(err.to_string()))?;
-
-    axum::serve(listener, app)
-        .await
-        .map_err(|err| errors::AppError::Internal(err.to_string()))
+    let listener = tokio::net::TcpListener::bind(addr).await.map_err(|err| errors::AppError::Internal(err.to_string()))?;
+    axum::serve(listener, app).await.map_err(|err| errors::AppError::Internal(err.to_string()))
 }
+
