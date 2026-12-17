@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { useAuth0 } from '@auth0/auth0-react'
 import Navbar from './components/Navbar'
+import Landing from './components/Landing'
 import AlertBanner from './components/AlertBanner'
 import Catalog from './pages/Catalog'
 import Stats from './pages/Stats'
@@ -12,7 +13,9 @@ import { apiFetch } from './api/client'
 function InnerApp() {
   const { isAuthenticated, getAccessTokenSilently } = useAuth0()
   const { show } = useAlert()
+  const location = useLocation()
   const [role, setRole] = useState('reader')
+  const isLanding = !isAuthenticated && location.pathname === '/'
 
   useEffect(() => { (async () => {
     if (!isAuthenticated) { setRole('reader'); return }
@@ -24,15 +27,15 @@ function InnerApp() {
   })() }, [isAuthenticated])
 
   return (
-    <div className="min-h-screen bg-dark">
-      <Navbar role={role} />
+    <div className="relative min-h-screen bg-neutral-950">
+      <Navbar role={role} overlay={isLanding} />
       <AlertBanner />
       <Routes>
-        <Route path="/" element={<Catalog />} />
+        <Route path="/" element={isAuthenticated ? <Catalog /> : <Landing />} />
         <Route path="/stats" element={<Stats />} />
         <Route path="/admin" element={role === 'admin' ? <Admin /> : <Navigate to="/" />} />
       </Routes>
-      <footer className="border-t border-zinc-800 text-gray-500 text-xs px-4 py-6 mt-10 text-center">Netflix Streaming ESPE — React + Rust + PostgreSQL + Auth0 + Elasticsearch</footer>
+      {!isLanding && <footer className="border-t border-zinc-800 text-gray-500 text-xs px-4 py-6 mt-10 text-center">Netflix Streaming ESPE — React + Rust + PostgreSQL + Auth0 + Elasticsearch</footer>}
     </div>
   )
 }
@@ -40,3 +43,4 @@ function InnerApp() {
 export default function App() {
   return <AlertProvider><InnerApp /></AlertProvider>
 }
+

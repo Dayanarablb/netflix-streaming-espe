@@ -2,4 +2,8 @@
 @tailwind components;
 @tailwind utilities;
 
-body { font-family: Arial, Helvetica, sans-serif; background: #141414; }
+body { font-family: Arial, Helvetica, sans-serif; background: #0a0a0a; }
+
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
