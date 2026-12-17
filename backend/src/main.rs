@@ -13,10 +13,15 @@ use std::sync::Arc;
 
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::HeaderValue;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Router;
 use config::AppConfig;
 use errors::AppResult;
+use repositories::{
+    PostgresMovieRepository, PostgresSeasonRepository, PostgresTvShowRepository,
+    PostgresViewSummaryRepository,
+};
+use services::{AuditSink, CatalogProxy, LoggingAuditSink, MovieService, SeasonService, StatsService, TvShowService};
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
@@ -38,7 +43,29 @@ async fn main() -> AppResult<()> {
         .await
         .map_err(errors::AppError::from)?;
 
-    let state = Arc::new(state::AppState { pool });
+    let movie_repository: Arc<dyn repositories::movie_repository::MovieRepository> =
+        Arc::new(PostgresMovieRepository::new(pool.clone()));
+    let tv_show_repository: Arc<dyn repositories::tv_show_repository::TvShowRepository> =
+        Arc::new(PostgresTvShowRepository::new(pool.clone()));
+    let season_repository: Arc<dyn repositories::season_repository::SeasonRepository> =
+        Arc::new(PostgresSeasonRepository::new(pool.clone()));
+    let summary_repository: Arc<dyn repositories::view_summary_repository::ViewSummaryRepository> =
+        Arc::new(PostgresViewSummaryRepository::new(pool.clone()));
+
+    let audit: Arc<dyn AuditSink> = Arc::new(LoggingAuditSink);
+    let proxy = Arc::new(CatalogProxy::new(audit));
+
+    let state = Arc::new(state::AppState {
+        pool: pool.clone(),
+        movies: Arc::new(MovieService::new(movie_repository, proxy.clone())),
+        tv_shows: Arc::new(TvShowService::new(tv_show_repository.clone(), proxy.clone())),
+        seasons: Arc::new(SeasonService::new(
+            season_repository,
+            tv_show_repository,
+            proxy.clone(),
+        )),
+        stats: Arc::new(StatsService::new(summary_repository, proxy)),
+    });
 
     let cors = CorsLayer::new()
         .allow_origin(
@@ -56,6 +83,45 @@ async fn main() -> AppResult<()> {
 
     let app = Router::new()
         .route("/health", get(handlers::health::health))
+        .route(
+            "/api/movies",
+            get(handlers::movie::list).post(handlers::movie::create),
+        )
+        .route(
+            "/api/movies/{id}",
+            get(handlers::movie::get)
+                .put(handlers::movie::update)
+                .delete(handlers::movie::delete),
+        )
+        .route(
+            "/api/tv-shows",
+            get(handlers::tv_show::list).post(handlers::tv_show::create),
+        )
+        .route(
+            "/api/tv-shows/with-season",
+            post(handlers::tv_show::create_with_season),
+        )
+        .route(
+            "/api/tv-shows/{id}",
+            get(handlers::tv_show::get)
+                .put(handlers::tv_show::update)
+                .delete(handlers::tv_show::delete),
+        )
+        .route(
+            "/api/tv-shows/{show_id}/seasons",
+            get(handlers::season::list_by_show),
+        )
+        .route(
+            "/api/seasons",
+            get(handlers::season::list).post(handlers::season::create),
+        )
+        .route(
+            "/api/seasons/{id}",
+            get(handlers::season::get)
+                .put(handlers::season::update)
+                .delete(handlers::season::delete),
+        )
+        .route("/api/stats/view-summary", get(handlers::stats::view_summary))
         .fallback(handlers::health::not_found)
         .layer(TraceLayer::new_for_http())
         .layer(cors)

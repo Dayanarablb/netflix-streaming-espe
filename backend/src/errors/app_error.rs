@@ -9,10 +9,8 @@ pub enum AppError {
     BadRequest(String),
     #[allow(dead_code)]
     Unauthorized(String),
-    #[allow(dead_code)]
     Forbidden(String),
     NotFound(String),
-    #[allow(dead_code)]
     Conflict(String),
     Internal(String),
     Database(sqlx::Error),
@@ -57,6 +55,18 @@ impl AppError {
 
 impl From<sqlx::Error> for AppError {
     fn from(error: sqlx::Error) -> Self {
+        if let sqlx::Error::Database(database_error) = &error {
+            match database_error.code().as_deref() {
+                Some("23503") => {
+                    return Self::Conflict("The record is referenced by other data".to_string());
+                }
+                Some("23505") => {
+                    return Self::Conflict("A record with the same unique value already exists".to_string());
+                }
+                _ => {}
+            }
+        }
+
         Self::Database(error)
     }
 }

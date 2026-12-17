@@ -24,6 +24,9 @@ Thumbs.db
 # Docker local data
 docker-data/
 
+# Informe academico (documentacion temporal)
+docs_informe/
+
 # Secrets
 *.pem
 *.key
