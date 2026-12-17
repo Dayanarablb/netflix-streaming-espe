@@ -11,6 +11,7 @@ pub struct AppConfig {
     pub elasticsearch_index: String,
     pub auth0_domain: String,
     pub auth0_audience: String,
+    pub admin_emails: Vec<String>,
 }
 
 impl AppConfig {
@@ -36,6 +37,12 @@ impl AppConfig {
             .unwrap_or_else(|_| "dev-1bp38rx3st3opd1l.us.auth0.com".to_string());
         let auth0_audience = env::var("AUTH0_AUDIENCE")
             .unwrap_or_else(|_| "https://netflix-espe/api".to_string());
+        let admin_emails = env::var("ADMIN_EMAILS")
+            .unwrap_or_default()
+            .split(',')
+            .map(|value| value.trim().to_lowercase())
+            .filter(|value| !value.is_empty())
+            .collect();
 
         Ok(Self {
             database_url,
@@ -45,6 +52,7 @@ impl AppConfig {
             elasticsearch_index,
             auth0_domain,
             auth0_audience,
+            admin_emails,
         })
     }
 

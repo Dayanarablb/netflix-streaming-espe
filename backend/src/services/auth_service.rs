@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -18,6 +18,8 @@ struct Claims {
     email: Option<String>,
     #[serde(default)]
     name: Option<String>,
+    #[serde(default, rename = "https://netflix-espe.com/email")]
+    namespaced_email: Option<String>,
     #[serde(default, rename = "https://netflix-espe.com/roles")]
     namespaced_roles: Vec<String>,
     #[serde(default)]
@@ -32,6 +34,7 @@ pub struct AuthService {
     issuer: String,
     audience: String,
     jwks_url: String,
+    admin_emails: HashSet<String>,
     cache: Arc<RwLock<JwksCache>>,
 }
 
@@ -41,7 +44,7 @@ struct JwksCache {
 }
 
 impl AuthService {
-    pub fn new(domain: &str, audience: String) -> Self {
+    pub fn new(domain: &str, audience: String, admin_emails: Vec<String>) -> Self {
         let domain = domain.trim_end_matches('/');
         let issuer = format!("https://{}/", domain);
         let jwks_url = format!("https://{}/.well-known/jwks.json", domain);
@@ -53,6 +56,7 @@ impl AuthService {
             issuer,
             audience,
             jwks_url,
+            admin_emails: admin_emails.into_iter().collect(),
             cache: Arc::new(RwLock::new(JwksCache {
                 keys: HashMap::new(),
                 fetched_at: None,
@@ -81,14 +85,22 @@ impl AuthService {
         let data = decode::<Claims>(token, &key, &validation)
             .map_err(|_| AppError::Unauthorized("Invalid or expired token".to_string()))?;
 
-        let is_admin = data.claims.namespaced_roles.iter().any(|r| r.eq_ignore_ascii_case("admin"))
-            || data.claims.roles.iter().any(|r| r.eq_ignore_ascii_case("admin"))
-            || data.claims.permissions.iter().any(|p| p.to_lowercase().contains("admin"));
-        let role = if is_admin { Role::Admin } else { Role::Reader };
-
-        let user = data
+        let email = data
             .claims
             .email
+            .clone()
+            .or(data.claims.namespaced_email.clone())
+            .map(|value| value.trim().to_lowercase());
+        let admin_by_claim = data.claims.namespaced_roles.iter().any(|r| r.eq_ignore_ascii_case("admin"))
+            || data.claims.roles.iter().any(|r| r.eq_ignore_ascii_case("admin"))
+            || data.claims.permissions.iter().any(|p| p.to_lowercase().contains("admin"));
+        let admin_by_email = email
+            .as_ref()
+            .map(|value| self.admin_emails.contains(value))
+            .unwrap_or(false);
+        let role = if admin_by_claim || admin_by_email { Role::Admin } else { Role::Reader };
+
+        let user = email
             .or(data.claims.name)
             .or(data.claims.sub)
             .unwrap_or_else(|| "unknown-user".to_string());

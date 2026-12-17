@@ -66,7 +66,11 @@ async fn main() -> AppResult<()> {
 
     let audit: Arc<dyn AuditSink> = Arc::new(CompositeAuditSink::new(vec![logging_sink, elastic.clone()]));
     let proxy = Arc::new(CatalogProxy::new(audit.clone()));
-    let auth = Arc::new(AuthService::new(&config.auth0_domain, config.auth0_audience.clone()));
+    let auth = Arc::new(AuthService::new(
+        &config.auth0_domain,
+        config.auth0_audience.clone(),
+        config.admin_emails.clone(),
+    ));
 
     let state = Arc::new(state::AppState {
         pool: pool.clone(),
