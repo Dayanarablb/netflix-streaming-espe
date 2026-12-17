@@ -4,32 +4,70 @@ import { apiFetch } from '../api/client'
 import { useAlert } from '../context/AlertContext'
 import MovieCard from '../components/MovieCard'
 
+const MOVIES_PER_PAGE = 12
+const SHOWS_PER_PAGE = 12
+
+function Pagination({ page, totalPages, onPrev, onNext }) {
+  return (
+    <div className="mt-5 flex items-center justify-end gap-3 text-sm">
+      <button onClick={onPrev} disabled={page <= 1} className="rounded border border-zinc-700 bg-zinc-900 px-4 py-2 text-zinc-200 transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40">Anterior</button>
+      <span className="min-w-28 text-center text-zinc-400">Página {page} de {totalPages}</span>
+      <button onClick={onNext} disabled={page >= totalPages} className="rounded border border-zinc-700 bg-zinc-900 px-4 py-2 text-zinc-200 transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40">Siguiente</button>
+    </div>
+  )
+}
+
 export default function Catalog() {
   const { getAccessTokenSilently, isAuthenticated, loginWithRedirect } = useAuth0()
   const { show } = useAlert()
   const [q, setQ] = useState('')
+  const [moviePage, setMoviePage] = useState(1)
+  const [showPage, setShowPage] = useState(1)
   const [movies, setMovies] = useState([])
   const [shows, setShows] = useState([])
+  const [movieTotal, setMovieTotal] = useState(0)
+  const [showTotal, setShowTotal] = useState(0)
   const [selected, setSelected] = useState(null)
+  const [loading, setLoading] = useState(false)
 
-  const load = async () => {
+  useEffect(() => {
     if (!isAuthenticated) return
-    try {
-      const token = await getAccessTokenSilently()
-      const m = await apiFetch(`/api/movies?title=${encodeURIComponent(q)}&page=1&per_page=12`, {}, token)
-      const s = await apiFetch(`/api/tv-shows?title=${encodeURIComponent(q)}`, {}, token)
-      setMovies(m.items || [])
-      setShows(s || [])
-    } catch (e) { show('error', e.message, e.code) }
-  }
-
-  useEffect(() => { load() }, [isAuthenticated])
+    let cancelled = false
+    ;(async () => {
+      setLoading(true)
+      try {
+        const token = await getAccessTokenSilently()
+        const [m, s] = await Promise.all([
+          apiFetch(`/api/movies?title=${encodeURIComponent(q)}&page=${moviePage}&per_page=${MOVIES_PER_PAGE}`, {}, token),
+          apiFetch(`/api/tv-shows?title=${encodeURIComponent(q)}`, {}, token)
+        ])
+        if (cancelled) return
+        const movieItems = m.items || []
+        const showItems = s || []
+        setMovies(movieItems)
+        setMovieTotal(Number(m.total ?? movieItems.length))
+        setShows(showItems)
+        setShowTotal(showItems.length)
+      } catch (e) {
+        if (!cancelled) show('error', e.message, e.code)
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [isAuthenticated, q, moviePage])
 
   const openMovie = async (id) => {
-    try { const token = await getAccessTokenSilently(); const data = await apiFetch(`/api/movies/${id}`, {}, token); setSelected({ type: 'movie', data }) } catch(e){ show('error', e.message, e.code) }
+    try { const token = await getAccessTokenSilently(); const data = await apiFetch(`/api/movies/${id}`, {}, token); setSelected({ type: 'movie', data }) } catch (e) { show('error', e.message, e.code) }
   }
   const openShow = async (id) => {
-    try { const token = await getAccessTokenSilently(); const data = await apiFetch(`/api/tv-shows/${id}`, {}, token); setSelected({ type: 'show', data }) } catch(e){ show('error', e.message, e.code) }
+    try { const token = await getAccessTokenSilently(); const data = await apiFetch(`/api/tv-shows/${id}`, {}, token); setSelected({ type: 'show', data }) } catch (e) { show('error', e.message, e.code) }
+  }
+
+  const onSearchChange = (value) => {
+    setQ(value)
+    setMoviePage(1)
+    setShowPage(1)
   }
 
   if (!isAuthenticated) {
@@ -40,21 +78,39 @@ export default function Catalog() {
     </div>
   }
 
+  const movieTotalPages = Math.max(1, Math.ceil(movieTotal / MOVIES_PER_PAGE))
+  const showTotalPages = Math.max(1, Math.ceil(showTotal / SHOWS_PER_PAGE))
+  const visibleShows = shows.slice((showPage - 1) * SHOWS_PER_PAGE, showPage * SHOWS_PER_PAGE)
+
   return (
     <div className="max-w-7xl mx-auto px-4 py-8">
       <div className="flex gap-3 mb-6 flex-wrap">
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar por título..." className="bg-zinc-900 border border-zinc-700 rounded px-4 py-2 flex-1 min-w-60" />
-        <button onClick={load} className="bg-netflix px-5 py-2 rounded font-semibold">Buscar</button>
+        <input value={q} onChange={e => onSearchChange(e.target.value)} placeholder="Buscar por título..." className="bg-zinc-900 border border-zinc-700 rounded px-4 py-2 flex-1 min-w-60" />
+        {loading && <span className="self-center text-sm text-zinc-400">Cargando...</span>}
       </div>
 
-      <h2 className="text-2xl font-bold mb-4">Películas</h2>
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4 mb-10">
-        {movies.map(m => <MovieCard key={m.id} item={m} type="Movie" onOpen={() => openMovie(m.id)} />)}
+      <div className="mb-10">
+        <div className="mb-4 flex items-end justify-between gap-4">
+          <h2 className="text-2xl font-bold">Películas</h2>
+          <span className="text-sm text-zinc-400">{movieTotal} resultado{movieTotal === 1 ? '' : 's'}</span>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
+          {movies.map(m => <MovieCard key={`movie-${m.id}`} item={m} type="Movie" onOpen={() => openMovie(m.id)} />)}
+        </div>
+        {!movies.length && !loading && <p className="mt-4 text-sm text-zinc-400">No se encontraron películas.</p>}
+        <Pagination page={moviePage} totalPages={movieTotalPages} onPrev={() => setMoviePage(p => Math.max(1, p - 1))} onNext={() => setMoviePage(p => Math.min(movieTotalPages, p + 1))} />
       </div>
 
-      <h2 className="text-2xl font-bold mb-4">Series</h2>
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
-        {shows.map(s => <MovieCard key={s.id} item={s} type="TV Show" onOpen={() => openShow(s.id)} />)}
+      <div>
+        <div className="mb-4 flex items-end justify-between gap-4">
+          <h2 className="text-2xl font-bold">Series</h2>
+          <span className="text-sm text-zinc-400">{showTotal} resultado{showTotal === 1 ? '' : 's'}</span>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
+          {visibleShows.map(s => <MovieCard key={`show-${s.id}`} item={s} type="TV Show" onOpen={() => openShow(s.id)} />)}
+        </div>
+        {!visibleShows.length && !loading && <p className="mt-4 text-sm text-zinc-400">No se encontraron series.</p>}
+        <Pagination page={showPage} totalPages={showTotalPages} onPrev={() => setShowPage(p => Math.max(1, p - 1))} onNext={() => setShowPage(p => Math.min(showTotalPages, p + 1))} />
       </div>
 
       {selected && (
@@ -88,3 +144,4 @@ export default function Catalog() {
     </div>
   )
 }
+
