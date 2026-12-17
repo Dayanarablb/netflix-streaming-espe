@@ -12,6 +12,7 @@ pub struct AppConfig {
     pub auth0_domain: String,
     pub auth0_audience: String,
     pub admin_emails: Vec<String>,
+    pub admin_subs: Vec<String>,
 }
 
 impl AppConfig {
@@ -43,6 +44,12 @@ impl AppConfig {
             .map(|value| value.trim().to_lowercase())
             .filter(|value| !value.is_empty())
             .collect();
+        let admin_subs = env::var("ADMIN_SUBS")
+            .unwrap_or_default()
+            .split(',')
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .collect();
 
         Ok(Self {
             database_url,
@@ -53,6 +60,7 @@ impl AppConfig {
             auth0_domain,
             auth0_audience,
             admin_emails,
+            admin_subs,
         })
     }
 

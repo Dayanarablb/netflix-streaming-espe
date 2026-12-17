@@ -70,6 +70,7 @@ async fn main() -> AppResult<()> {
         &config.auth0_domain,
         config.auth0_audience.clone(),
         config.admin_emails.clone(),
+        config.admin_subs.clone(),
     ));
 
     let state = Arc::new(state::AppState {

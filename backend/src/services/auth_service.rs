@@ -35,6 +35,7 @@ pub struct AuthService {
     audience: String,
     jwks_url: String,
     admin_emails: HashSet<String>,
+    admin_subs: HashSet<String>,
     cache: Arc<RwLock<JwksCache>>,
 }
 
@@ -44,7 +45,7 @@ struct JwksCache {
 }
 
 impl AuthService {
-    pub fn new(domain: &str, audience: String, admin_emails: Vec<String>) -> Self {
+    pub fn new(domain: &str, audience: String, admin_emails: Vec<String>, admin_subs: Vec<String>) -> Self {
         let domain = domain.trim_end_matches('/');
         let issuer = format!("https://{}/", domain);
         let jwks_url = format!("https://{}/.well-known/jwks.json", domain);
@@ -57,6 +58,7 @@ impl AuthService {
             audience,
             jwks_url,
             admin_emails: admin_emails.into_iter().collect(),
+            admin_subs: admin_subs.into_iter().collect(),
             cache: Arc::new(RwLock::new(JwksCache {
                 keys: HashMap::new(),
                 fetched_at: None,
@@ -91,6 +93,7 @@ impl AuthService {
             .clone()
             .or(data.claims.namespaced_email.clone())
             .map(|value| value.trim().to_lowercase());
+        let sub = data.claims.sub.clone().map(|value| value.trim().to_string()).filter(|v| !v.is_empty());
         let admin_by_claim = data.claims.namespaced_roles.iter().any(|r| r.eq_ignore_ascii_case("admin"))
             || data.claims.roles.iter().any(|r| r.eq_ignore_ascii_case("admin"))
             || data.claims.permissions.iter().any(|p| p.to_lowercase().contains("admin"));
@@ -98,11 +101,15 @@ impl AuthService {
             .as_ref()
             .map(|value| self.admin_emails.contains(value))
             .unwrap_or(false);
-        let role = if admin_by_claim || admin_by_email { Role::Admin } else { Role::Reader };
+        let admin_by_sub = sub
+            .as_ref()
+            .map(|value| self.admin_emails.contains(&value.to_lowercase()) || self.admin_subs.contains(value))
+            .unwrap_or(false);
+        let role = if admin_by_claim || admin_by_email || admin_by_sub { Role::Admin } else { Role::Reader };
 
         let user = email
             .or(data.claims.name)
-            .or(data.claims.sub)
+            .or(sub)
             .unwrap_or_else(|| "unknown-user".to_string());
 
         Ok(Principal { user, role })
