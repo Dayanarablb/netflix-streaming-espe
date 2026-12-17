@@ -7,6 +7,8 @@ pub struct AppConfig {
     pub database_url: String,
     pub port: u16,
     pub cors_origin: String,
+    pub elasticsearch_url: String,
+    pub elasticsearch_index: String,
 }
 
 impl AppConfig {
@@ -22,10 +24,18 @@ impl AppConfig {
         let cors_origin = env::var("CORS_ORIGIN")
             .unwrap_or_else(|_| "http://localhost:5173".to_string());
 
+        let elasticsearch_url = env::var("ELASTICSEARCH_URL")
+            .unwrap_or_else(|_| "http://localhost:9200".to_string());
+
+        let elasticsearch_index = env::var("ELASTICSEARCH_INDEX")
+            .unwrap_or_else(|_| "netflix-audit-events".to_string());
+
         Ok(Self {
             database_url,
             port,
             cors_origin,
+            elasticsearch_url,
+            elasticsearch_index,
         })
     }
 

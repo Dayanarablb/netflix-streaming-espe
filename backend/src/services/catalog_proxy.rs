@@ -14,28 +14,6 @@ pub trait AuditSink: Send + Sync {
     async fn emit(&self, event: AuditEvent);
 }
 
-pub struct LoggingAuditSink;
-
-#[async_trait]
-impl AuditSink for LoggingAuditSink {
-    async fn emit(&self, event: AuditEvent) {
-        tracing::info!(
-            timestamp = %event.timestamp,
-            level = event.level,
-            service = event.service,
-            operation = %event.operation,
-            request_id = %event.request_id,
-            user = %event.user,
-            role = %event.role,
-            outcome = %event.outcome,
-            http_status = event.http_status,
-            duration_ms = event.duration_ms,
-            message = %event.message,
-            "catalog audit event"
-        );
-    }
-}
-
 pub struct AuditContext {
     operation: String,
     request_id: String,

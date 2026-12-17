@@ -21,7 +21,10 @@ use repositories::{
     PostgresMovieRepository, PostgresSeasonRepository, PostgresTvShowRepository,
     PostgresViewSummaryRepository,
 };
-use services::{AuditSink, CatalogProxy, LoggingAuditSink, MovieService, SeasonService, StatsService, TvShowService};
+use services::{
+    AuditSink, CatalogProxy, CompositeAuditSink, ElasticsearchAuditSink, LoggingAuditSink,
+    MovieService, SeasonService, StatsService, TvShowService,
+};
 use tower_http::cors::CorsLayer;
 use tower_http::trace::TraceLayer;
 
@@ -52,7 +55,15 @@ async fn main() -> AppResult<()> {
     let summary_repository: Arc<dyn repositories::view_summary_repository::ViewSummaryRepository> =
         Arc::new(PostgresViewSummaryRepository::new(pool.clone()));
 
-    let audit: Arc<dyn AuditSink> = Arc::new(LoggingAuditSink);
+    let logging_sink: Arc<dyn AuditSink> = Arc::new(LoggingAuditSink);
+    let elastic_sink = Arc::new(ElasticsearchAuditSink::new(
+        config.elasticsearch_url.clone(),
+        config.elasticsearch_index.clone(),
+    ));
+    elastic_sink.ensure_index().await;
+    let elastic: Arc<dyn AuditSink> = elastic_sink;
+
+    let audit: Arc<dyn AuditSink> = Arc::new(CompositeAuditSink::new(vec![logging_sink, elastic]));
     let proxy = Arc::new(CatalogProxy::new(audit));
 
     let state = Arc::new(state::AppState {
